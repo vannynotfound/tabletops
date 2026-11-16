@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { Children, useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   Activity, ArrowDownRight, ArrowUpRight, Boxes, ChartNoAxesCombined, CircleHelp,
-  ClipboardList, Layers3, LogOut, Package, RefreshCw, Search, ShoppingBag, Users,
+  ClipboardList, Layers3, LogOut, Package, Pencil, Plus, RefreshCw, Search,
+  ShoppingBag, Trash2, Users,
 } from "lucide-react";
 import {
   apiRequest, ApiError, CategoryRecord, OrderRecord, ProductRecord, UserRecord,
@@ -13,6 +14,12 @@ import {
 } from "@/lib/api";
 import useAuthGuard from "@/hooks/useAuthGuard";
 import { showAlert, showToast } from "@/lib/alerts";
+import RecordEditorDialog, {
+  type EditableRecord,
+  type RecordKind,
+  type RecordPayload,
+} from "@/components/record-editor-dialog";
+import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -41,6 +48,13 @@ const tabs: { id: Tab; label: string; icon: typeof Activity }[] = [
   { id: "users", label: "Users", icon: Users },
 ];
 
+const singularLabels: Record<RecordKind, string> = {
+  users: "user",
+  categories: "category",
+  products: "product",
+  orders: "order",
+};
+
 const emptyData: DataSet = { users: [], categories: [], products: [], orders: [] };
 
 function money(value: number | string) {
@@ -62,6 +76,15 @@ export default function Dashboard() {
   const [error, setError] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
+  const [recordEditor, setRecordEditor] = useState<{
+    kind: RecordKind;
+    record: EditableRecord | null;
+  } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    kind: RecordKind;
+    id: number;
+    label: string;
+  } | null>(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -110,6 +133,51 @@ export default function Dashboard() {
         requestError instanceof Error ? requestError.message : "Please try again.",
       );
       setLoggingOut(false);
+    }
+  }
+
+  function openCreate(kind: RecordKind) {
+    setRecordEditor({ kind, record: null });
+  }
+
+  function openEdit(kind: RecordKind, record: EditableRecord) {
+    setRecordEditor({ kind, record });
+  }
+
+  async function saveRecord(payload: RecordPayload) {
+    if (!recordEditor) return;
+    const { kind, record } = recordEditor;
+    await apiRequest(`/${kind}${record ? `/${record.id}` : ""}`, {
+      method: record ? "PUT" : "POST",
+      body: JSON.stringify(payload),
+    });
+    setRecordEditor(null);
+    setLoading(true);
+    await loadData();
+    void showToast("success", `${record ? "Updated" : "Created"} ${singularLabels[kind]} successfully`);
+  }
+
+  async function deleteRecord() {
+    if (!deleteTarget) return;
+    const { kind, id } = deleteTarget;
+    setDeleteTarget(null);
+    try {
+      await apiRequest(`/${kind}/${id}`, { method: "DELETE" });
+      if (kind === "users" && id === session?.user.id) {
+        clearSession();
+        void showToast("success", "Your account was deleted");
+        router.replace("/login");
+        return;
+      }
+      setLoading(true);
+      await loadData();
+      void showToast("success", `${singularLabels[kind]} deleted`);
+    } catch (requestError) {
+      void showAlert(
+        "error",
+        `Could not delete ${singularLabels[kind]}`,
+        requestError instanceof Error ? requestError.message : "Please try again.",
+      );
     }
   }
 
@@ -182,7 +250,16 @@ export default function Dashboard() {
               <div className="dashboard-note"><span><strong>Everything in one place.</strong> Your dashboard is connected to your live database, so your latest changes show up here.</span><span className="note-table-icon"><Boxes size={22} /></span></div>
             </>
           ) : (
-            <TableView tab={activeTab} data={data} loading={loading} error={error} onRetry={() => { setLoading(true); void loadData(); }} />
+            <TableView
+              tab={activeTab}
+              data={data}
+              loading={loading}
+              error={error}
+              onRetry={() => { setLoading(true); void loadData(); }}
+              onCreate={openCreate}
+              onEdit={openEdit}
+              onDelete={(kind, record) => setDeleteTarget({ kind, id: record.id, label: getRecordLabel(kind, record) })}
+            />
           )}
         </div>
         <footer className="dashboard-footer"><span>© 2026 Tabletop</span><span>Thoughtfully organized <span className="footer-heart">♥</span></span></footer>
@@ -209,40 +286,123 @@ export default function Dashboard() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <AlertDialog open={Boolean(deleteTarget)} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
+        <AlertDialogContent className="logout-dialog">
+          <AlertDialogHeader className="logout-dialog-header">
+            <AlertDialogTitle className="logout-dialog-title">Delete {deleteTarget?.label}?</AlertDialogTitle>
+            <AlertDialogDescription className="logout-dialog-description">
+              This action cannot be undone. If this record is in use, the API may prevent its deletion.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="logout-dialog-footer">
+            <AlertDialogCancel className="logout-dialog-cancel">Cancel</AlertDialogCancel>
+            <AlertDialogAction className="delete-dialog-confirm" onClick={() => void deleteRecord()}>
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {recordEditor && (
+        <RecordEditorDialog
+          key={`${recordEditor.kind}:${recordEditor.record?.id ?? "new"}`}
+          kind={recordEditor.kind}
+          record={recordEditor.record}
+          categories={data.categories}
+          products={data.products}
+          users={data.users}
+          onOpenChange={(open) => { if (!open) setRecordEditor(null); }}
+          onSave={saveRecord}
+        />
+      )}
     </main>
   );
 }
 
-function OrdersTable({ orders, loading, compact = false }: { orders: OrderRecord[]; loading: boolean; compact?: boolean }) {
+function OrdersTable({
+  orders,
+  loading,
+  compact = false,
+  onEdit,
+  onDelete,
+}: {
+  orders: OrderRecord[];
+  loading: boolean;
+  compact?: boolean;
+  onEdit?: (record: OrderRecord) => void;
+  onDelete?: (record: OrderRecord) => void;
+}) {
   if (loading) return <div className="empty-state">Loading orders...</div>;
   if (!orders.length) return <div className="empty-state">No orders to show yet.</div>;
   return (
-    <div className="data-table-wrap"><table className="data-table"><thead><tr><th>ORDER</th><th>CUSTOMER</th><th>PRODUCT</th>{!compact && <th>DATE</th>}<th>AMOUNT</th></tr></thead><tbody>
-      {orders.map((order) => <tr key={order.id}><td><span className="order-id">#{order.id.toString().padStart(4, "0")}</span></td><td><span className="table-person"><span className="table-avatar">{order.username.slice(0, 1).toUpperCase()}</span>{order.username}</span></td><td><span className="table-product">{order.product_name}</span>{!compact && <small className="table-subline">{order.category_name || "Uncategorized"} · Qty {order.quantity}</small>}</td>{!compact && <td>{dateLabel(order.created_at)}</td>}<td><strong className="table-price">{money(order.total_price)}</strong></td></tr>)}
+    <div className="data-table-wrap"><table className="data-table"><thead><tr><th>ORDER</th><th>CUSTOMER</th><th>PRODUCT</th>{!compact && <th>DATE</th>}<th>AMOUNT</th>{!compact && <th>ACTIONS</th>}</tr></thead><tbody>
+      {orders.map((order) => <tr key={order.id}><td><span className="order-id">#{order.id.toString().padStart(4, "0")}</span></td><td><span className="table-person"><span className="table-avatar">{order.username.slice(0, 1).toUpperCase()}</span>{order.username}</span></td><td><span className="table-product">{order.product_name}</span>{!compact && <small className="table-subline">{order.category_name || "Uncategorized"} · Qty {order.quantity}</small>}</td>{!compact && <td>{dateLabel(order.created_at)}</td>}<td><strong className="table-price">{money(order.total_price)}</strong></td>{!compact && <td><RowActions onEdit={() => onEdit?.(order)} onDelete={() => onDelete?.(order)} /></td>}</tr>)}
     </tbody></table></div>
   );
 }
 
-function TableView({ tab, data, loading, error, onRetry }: { tab: Exclude<Tab, "overview">; data: DataSet; loading: boolean; error: string; onRetry: () => void }) {
+function TableView({
+  tab,
+  data,
+  loading,
+  error,
+  onRetry,
+  onCreate,
+  onEdit,
+  onDelete,
+}: {
+  tab: Exclude<Tab, "overview">;
+  data: DataSet;
+  loading: boolean;
+  error: string;
+  onRetry: () => void;
+  onCreate: (kind: RecordKind) => void;
+  onEdit: (kind: RecordKind, record: EditableRecord) => void;
+  onDelete: (kind: RecordKind, record: EditableRecord) => void;
+}) {
   const title = tabs.find((item) => item.id === tab)?.label ?? "Data";
   const count = data[tab].length;
   return (
     <>
       <div className="dashboard-heading">
-        <div><span className="eyebrow"><span className="eyebrow-dot" /> YOUR DATABASE</span><h1>{title}</h1><p>Browse the latest information connected to your workspace.</p></div>
-        <span className="record-count"><Boxes size={16} /> {loading ? "Loading" : `${count} ${count === 1 ? "record" : "records"}`}</span>
+        <div><span className="eyebrow"><span className="eyebrow-dot" /> YOUR DATABASE</span><h1>{title}</h1><p>Browse and manage the information connected to your workspace.</p></div>
+        <div className="table-heading-actions">
+          <span className="record-count"><Boxes size={16} /> {loading ? "Loading" : `${count} ${count === 1 ? "record" : "records"}`}</span>
+          <Button type="button" className="crud-add-button" onClick={() => onCreate(tab)}>
+            <Plus size={16} /> Add {singularLabels[tab]}
+          </Button>
+        </div>
       </div>
       {error && <div className="dashboard-error" role="alert"><span>{error}</span><button type="button" onClick={onRetry}>Try again</button></div>}
       <section className="panel full-table-panel">
         <div className="panel-heading"><div><span className="eyebrow">LIVE DATA</span><h2>All {title.toLowerCase()}</h2></div><span className="search-chip"><Search size={15} /> Connected to API</span></div>
-        {tab === "orders" && <OrdersTable orders={data.orders} loading={loading} />}
-        {tab === "products" && <DataTable loading={loading} empty="No products found." headers={["ID", "PRODUCT", "CATEGORY", "PRICE"]}>{data.products.map((item) => <tr key={item.id}><td>#{item.id}</td><td><strong>{item.name}</strong></td><td>{item.category_name || "Uncategorized"}</td><td><strong>{money(item.price)}</strong></td></tr>)}</DataTable>}
-        {tab === "categories" && <DataTable loading={loading} empty="No categories found." headers={["ID", "CATEGORY", "DESCRIPTION", "PRODUCTS"]}>{data.categories.map((item) => <tr key={item.id}><td>#{item.id}</td><td><strong>{item.name}</strong></td><td>{item.description || "—"}</td><td>{item.product_count}</td></tr>)}</DataTable>}
-        {tab === "users" && <DataTable loading={loading} empty="No users found." headers={["ID", "USERNAME", "ROLE", "ORDERS"]}>{data.users.map((item) => <tr key={item.id}><td>#{item.id}</td><td><span className="table-person"><span className="table-avatar">{item.username.slice(0, 1).toUpperCase()}</span>{item.username}</span></td><td><span className="role-pill">{item.role}</span></td><td>{item.order_count ?? 0}</td></tr>)}</DataTable>}
+        {tab === "orders" && <OrdersTable orders={data.orders} loading={loading} onEdit={(record) => onEdit("orders", record)} onDelete={(record) => onDelete("orders", record)} />}
+        {tab === "products" && <DataTable loading={loading} empty="No products found." headers={["ID", "PRODUCT", "CATEGORY", "PRICE", "ACTIONS"]}>{data.products.map((item) => <tr key={item.id}><td>#{item.id}</td><td><strong>{item.name}</strong></td><td>{item.category_name || "Uncategorized"}</td><td><strong>{money(item.price)}</strong></td><td><RowActions onEdit={() => onEdit("products", item)} onDelete={() => onDelete("products", item)} /></td></tr>)}</DataTable>}
+        {tab === "categories" && <DataTable loading={loading} empty="No categories found." headers={["ID", "CATEGORY", "DESCRIPTION", "PRODUCTS", "ACTIONS"]}>{data.categories.map((item) => <tr key={item.id}><td>#{item.id}</td><td><strong>{item.name}</strong></td><td>{item.description || "—"}</td><td>{item.product_count}</td><td><RowActions onEdit={() => onEdit("categories", item)} onDelete={() => onDelete("categories", item)} /></td></tr>)}</DataTable>}
+        {tab === "users" && <DataTable loading={loading} empty="No users found." headers={["ID", "USERNAME", "ROLE", "ORDERS", "ACTIONS"]}>{data.users.map((item) => <tr key={item.id}><td>#{item.id}</td><td><span className="table-person"><span className="table-avatar">{item.username.slice(0, 1).toUpperCase()}</span>{item.username}</span></td><td><span className="role-pill">{item.role}</span></td><td>{item.order_count ?? 0}</td><td><RowActions onEdit={() => onEdit("users", item)} onDelete={() => onDelete("users", item)} /></td></tr>)}</DataTable>}
       </section>
       <div className="table-footnote"><Activity size={16} /> This is a live view of your backend data. Refresh to check for updates.</div>
     </>
   );
+}
+
+function RowActions({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => void }) {
+  return (
+    <div className="row-actions">
+      <Button type="button" variant="outline" size="icon-sm" aria-label="Edit record" title="Edit" onClick={onEdit}>
+        <Pencil size={14} />
+      </Button>
+      <Button type="button" variant="destructive" size="icon-sm" aria-label="Delete record" title="Delete" onClick={onDelete}>
+        <Trash2 size={14} />
+      </Button>
+    </div>
+  );
+}
+
+function getRecordLabel(kind: RecordKind, record: EditableRecord) {
+  if (kind === "orders") return `Order #${record.id}`;
+  if (kind === "users" && "username" in record) return record.username;
+  if ((kind === "categories" || kind === "products") && "name" in record) return record.name;
+  return `record #${record.id}`;
 }
 
 function DataTable({ headers, children, loading, empty }: { headers: string[]; children: ReactNode; loading: boolean; empty: string }) {
