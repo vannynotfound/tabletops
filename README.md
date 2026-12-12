@@ -14,9 +14,15 @@ The app uses `https://api-multi-db-tables.onrender.com` by default. To connect a
 
 ## Routes
 
-- `/` — landing page
-- `/register` — creates an account through `POST /auth/register`
-- `/login` — signs in through `POST /auth/login`
-- `/dashboard` — loads the authenticated `/users`, `/categories`, `/products`, and `/orders` endpoints
+| Route | Who | What |
+| --- | --- | --- |
+| `/` | signed out | Landing page |
+| `/register` | signed out | Creates a regular `user` account |
+| `/login` | signed out | Signs in |
+| `/dashboard` | admin, user | Overview (admins see store totals, users see their own) |
+| `/dashboard/orders` | admin, user | Admins manage every order; users place and manage their own |
+| `/dashboard/products` | admin, user | Admins manage; users browse |
+| `/dashboard/categories` | admin, user | Admins manage; users browse |
+| `/dashboard/users` | admin | Manage accounts and roles |
 
-The dashboard refreshes access tokens with `POST /auth/refresh` when needed and signs out through `POST /auth/logout`.
+Signed-in visitors to `/`, `/login` or `/register` go to `/dashboard`; signed-out visitors to any `/dashboard` route go to `/login`. The role comes from `GET /auth/me`, and the API enforces the same rules, so editing the browser's saved session can't unlock anything.

@@ -32,7 +32,7 @@ export default function AuthForm({ mode }: AuthFormProps) {
       if (isRegister) {
         await apiRequest("/auth/register", {
           method: "POST",
-          body: JSON.stringify({ username: username.trim(), password, role: "user" }),
+          body: JSON.stringify({ username: username.trim(), password }),
         });
         setSuccess(true);
       } else {
@@ -106,13 +106,15 @@ export default function AuthForm({ mode }: AuthFormProps) {
                 </button>
               </form>
 
-              {isRegister && <p className="auth-switch">Already have an account? <Link href="/login">Sign in</Link></p>}
+              <p className="auth-switch">
+                {isRegister ? <>Already have an account?<Link href="/login">Sign in</Link></> : <>New here?<Link href="/register">Create an account</Link></>}
+              </p>
               <div className="auth-safe"><span className="safe-check">✓</span> your password is securely protected</div>
             </>
           )}
         </div>
       </section>
-      <footer className="auth-footer"><Link href="/"><Boxes size={15} /> Tabletop</Link><span>little tables. big picture.</span></footer>
+
     </main>
     </PublicRouteGuard>
   );

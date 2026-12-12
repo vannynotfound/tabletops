@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowDownRight, ArrowRight, Boxes } from "lucide-react";
+import { ArrowRight, Boxes } from "lucide-react";
 import PublicRouteGuard from "@/components/public-route-guard";
 
 export default function Home() {
@@ -13,7 +13,7 @@ export default function Home() {
         </Link>
         <div className="nav-actions">
           <Link className="nav-link" href="/login">Log in</Link>
-          <Link className="button button-small" href="/register">Get started <ArrowRight size={16} /></Link>
+
         </div>
       </header>
 
@@ -24,7 +24,6 @@ export default function Home() {
           <p>A cheerful little home for your users, products, categories, and orders. Sign in and see your database come to life.</p>
           <div className="hero-actions">
             <Link className="button" href="/register">Create your account <ArrowRight size={18} /></Link>
-            <Link className="text-link" href="/login">I already have an account <ArrowDownRight size={16} /></Link>
           </div>
           <div className="hero-footnote"><span className="footnote-line" /> four tables, one tidy place</div>
         </div>

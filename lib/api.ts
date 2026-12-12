@@ -1,7 +1,9 @@
+export type Role = "admin" | "user";
+
 export type AuthUser = {
   id: number;
   username: string;
-  role: string;
+  role: Role;
 };
 
 export type AuthSession = {

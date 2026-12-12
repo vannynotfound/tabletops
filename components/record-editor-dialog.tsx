@@ -34,11 +34,12 @@ export type RecordPayload =
   | { username: string; password?: string; role: string }
   | { name: string; description: string | null }
   | { name: string; price: number; categoryId: number | null }
-  | { userId: number; productId: number; quantity: number };
+  | { userId?: number; productId: number; quantity: number };
 
 type Props = {
   kind: RecordKind;
   record: EditableRecord | null;
+  isAdmin: boolean;
   categories: CategoryRecord[];
   products: ProductRecord[];
   users: AuthUser[];
@@ -56,6 +57,7 @@ const titles: Record<RecordKind, string> = {
 export default function RecordEditorDialog({
   kind,
   record,
+  isAdmin,
   categories,
   products,
   users,
@@ -120,8 +122,9 @@ export default function RecordEditorDialog({
         };
         break;
       case "orders":
+        // Only admins choose the customer; the API places a user's order on their own account.
         payload = {
-          userId: Number(userId),
+          ...(isAdmin ? { userId: Number(userId) } : {}),
           productId: Number(productId),
           quantity: Number(quantity),
         };
@@ -153,7 +156,7 @@ export default function RecordEditorDialog({
             {kind === "products"
               ? "Choose a category from your existing categories."
               : kind === "orders"
-                ? "Select a customer and product from the available records."
+                ? isAdmin ? "Select a customer and product." : "Select a product and quantity."
                 : `Enter the ${titles[kind]} details below.`}
           </DialogDescription>
         </DialogHeader>
@@ -237,7 +240,7 @@ export default function RecordEditorDialog({
 
           {kind === "orders" && (
             <>
-              <FormField label="Customer" htmlFor="record-user">
+              {isAdmin && <FormField label="Customer" htmlFor="record-user">
                 <Select value={userId} onValueChange={(value) => setUserId(value ?? "")} required>
                   <SelectTrigger id="record-user" className="record-select">
                     <SelectValue>{users.find((user) => String(user.id) === userId)?.username ?? "Select a customer"}</SelectValue>
@@ -246,7 +249,7 @@ export default function RecordEditorDialog({
                     {users.map((user) => <SelectItem key={user.id} value={String(user.id)}>{user.username}</SelectItem>)}
                   </SelectContent>
                 </Select>
-              </FormField>
+              </FormField>}
               <FormField label="Product" htmlFor="record-product">
                 <Select value={productId} onValueChange={(value) => setProductId(value ?? "")} required>
                   <SelectTrigger id="record-product" className="record-select">
